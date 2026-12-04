@@ -22,11 +22,14 @@ release cache). **There is no hand-maintained list of URLs.**
 | --- | --- | --- |
 | Sitemap index | `/sitemap-index.xml` | `purview-discovery` Astro integration |
 | Child sitemaps | `/sitemaps/pages.xml`, `/sitemaps/projects.xml`, `/sitemaps/llms.xml` | integration |
-| Crawler policy | `/robots.txt` | integration (`lib/discovery/robots.ts`) |
+| Crawler policy + Content Signals | `/robots.txt` | integration (`lib/discovery/robots.ts`) |
 | Site map (JSON) | `/discover.json` | integration (`lib/discovery/manifest.ts`) |
 | Root LLM content | `/llms.txt`, `/llms-small.txt`, `/llms-full.txt` | `starlight-llms-txt` |
 | Per-project LLM content | `/projects/<slug>/llms.txt`, `/projects/<slug>/llms-full.txt` | integration (`lib/discovery/project-llms.ts`) |
 | Per-version LLM content | `/projects/<slug>/<channel>/llms.txt`, `/projects/<slug>/<channel>/llms-full.txt` | integration (`lib/discovery/project-llms.ts`) |
+| Per-page Markdown | `/docs/<slug>/…/index.md` (a sibling of each documentation page) | integration (`lib/discovery/emit.ts`) |
+| API catalog | `/.well-known/api-catalog` (RFC 9727 linkset) | integration (`lib/discovery/api-catalog.ts`) |
+| Agent registration | `/auth.md` (Auth.md; states there is no login or registration) | integration (`lib/discovery/auth-md.ts`) |
 | IndexNow key file | `/<INDEXNOW_KEY>.txt` (written from the secret) | deploy workflow via `bun run discovery:key` |
 | Internal deployment state | `src/.cache/discovery/state.json` (never published) | integration |
 
@@ -92,6 +95,29 @@ that produced it (`src/src/lib/discovery/last-modified.ts`):
 The deploy workflow checks out full history (`fetch-depth: 0`) so (1) is
 accurate in CI.
 
+### Content Signals
+
+`robots.txt` declares a [Content Signals](https://contentsignals.org/) policy
+(`draft-romm-aipref-contentsignals`) so consumers never have to guess a default:
+
+```
+User-agent: *
+Allow: /
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
+```
+
+Purview's policy is **fully open** — the three categories (`search`, `ai-input`,
+`ai-train`) are all `yes` — so the content may be indexed for search, used as
+input to AI models (RAG/grounding) and used to train models. This matches the
+crawler policy above (AI search crawlers are explicitly welcome) and the
+machine-readable documentation the site already publishes (`llms.txt`, the
+per-project `llms*.txt` bundles). The signal is emitted once, in the site-wide
+`User-agent: *` group. `discovery:validate` fails the build if the declaration is
+missing or omits any of the three categories.
+
+To change the policy, edit `src/src/lib/discovery/robots.ts` — the generated file
+is never hand-edited.
+
 ## Commands
 
 ```shell
@@ -108,9 +134,11 @@ bun run discovery:indexnow --dry-run --verbose # include the URL lists
 
 `discovery:validate` runs as part of `just validate` and `bun run ci:build`, and
 fails the build on: missing/malformed sitemaps, non-absolute or off-origin URLs,
-duplicate canonicals, a `robots.txt` that does not advertise the sitemap, a
-`discover.json` that references unknown projects, missing per-project LLM
-resources, and development URLs in production output.
+duplicate canonicals, a `robots.txt` that does not advertise the sitemap or
+declare a Content-Signal policy for `search`, `ai-input` and `ai-train`, a
+`discover.json` that references unknown projects, an API catalog that is missing
+or off-origin, missing per-project LLM resources, and development URLs in
+production output.
 
 The IndexNow key file is a **deploy-time** artifact: the build never sees the
 key, so the build pipeline does not require it. The deploy workflow runs
@@ -194,7 +222,111 @@ indexes, so its visibility follows the Google/Bing strategy.
 `OAI-SearchBot` is explicitly permitted in `robots.txt`. HTML documentation and
 the LLM resources are reachable through ordinary links. There is no supported
 "LLM submission API", so none is invented; `llms.txt` is an additional
-representation, not a guarantee of indexing.
+representation, not a guarantee of indexing. The [Content
+Signals](#content-signals) policy is fully open (`search`, `ai-input` and
+`ai-train` are all `yes`), so AI systems may also use the content as model input
+and for training.
+
+### Markdown for Agents (content negotiation)
+
+An agent can ask for any page in Markdown with `Accept: text/markdown` and get
+`Content-Type: text/markdown; charset=utf-8` (with `Vary: accept`), while a
+browser keeps getting HTML. Two pieces make that work (ADR 0016):
+
+1. **Per-page Markdown, built.** Every aggregated documentation page is also
+   published as `<page-url>index.md` (for example
+   `/docs/zodsharp/core-concepts/index.md`) from the same mirror file the HTML is
+   rendered from (`lib/discovery/page-markdown.ts`, `emit.ts`), and each docs page
+   links it with `<link rel="alternate" type="text/markdown">`. The
+   `llms-full.txt` bundles above remain the *corpus* view — the concatenation of a
+   project's documentation, not one page.
+2. **An edge Worker negotiates.** The origin is GitHub Pages (a file host cannot
+   vary a response by request header) and Cloudflare's managed *Markdown for
+   Agents* is Pro/Business/Enterprise only, so neither can negotiate on the Free
+   plan. `worker/` is a dependency-free Cloudflare Worker on the `purview.dev/*`
+   route: on `Accept: text/markdown` it serves the page's Markdown sibling
+   (falling back to `/llms-full.txt`), and passes every other request straight
+   through to the origin untouched. It reports a rough `x-markdown-tokens` count.
+   It also sets the RFC 9727 media type on `/.well-known/api-catalog` (below),
+   which a static host cannot set for an extension-less file.
+
+The Worker is deployed as part of the main deployment
+(`.github/workflows/deploy.yml`, the `worker` job) from the `CLOUDFLARE_API_TOKEN`
+/ `CLOUDFLARE_ACCOUNT_ID` secrets; the deploy is skipped when they are unset, so
+the site and its CI work without it. Verify:
+
+```shell
+curl -sI -H "Accept: text/markdown" https://purview.dev/docs/zodsharp/core-concepts/
+# expect `content-type: text/markdown; charset=utf-8` and `vary: accept`
+```
+
+If the zone ever moves to a paid plan, the managed Markdown for Agents feature
+can replace the Worker; the per-page Markdown siblings stay useful either way.
+
+### API catalog (RFC 9727)
+
+`/.well-known/api-catalog` is an RFC 9727 [linkset](https://www.rfc-editor.org/rfc/rfc9264) —
+a machine-readable index of the resources an origin publishes. Despite the name it
+is not limited to REST APIs: the Purview products are .NET libraries, not hosted
+services, so the catalogue indexes what this origin serves and can describe
+mechanically. `lib/discovery/api-catalog.ts` builds it from the catalogue:
+
+- one entry for the origin (`https://purview.dev/`): `service-desc` →
+  `/discover.json`, `service-doc` → `/docs/`, `describedby` → `/llms.txt`,
+  `sitemap` → `/sitemap-index.xml`;
+- one entry per documented product: `service-desc` → the product's
+  `llms-full.txt` (its machine-readable documentation), `service-doc` →
+  `/docs/<id>/`.
+
+Every URL is on the canonical origin, and `discovery:validate` fails the build if
+the file is missing or points anywhere off-origin (ADR 0017). The document must be
+served as `application/linkset+json`, which a static host cannot set for an
+extension-less file — the edge Worker sets it.
+
+### Discovery `Link` headers (RFC 8288 / RFC 9727 §3)
+
+The homepage response advertises the machine-readable surface above in HTTP
+[`Link`](https://www.rfc-editor.org/rfc/rfc8288) headers, so an agent can discover
+it with `HEAD /` and without parsing a body:
+
+```
+Link: </.well-known/api-catalog>; rel="api-catalog"; type="application/linkset+json"
+Link: </discover.json>; rel="service-desc"; type="application/json"
+Link: </docs/>; rel="service-doc"; type="text/html"
+Link: </llms.txt>; rel="describedby"; type="text/markdown"
+Link: </sitemap-index.xml>; rel="sitemap"; type="application/xml"
+```
+
+A static file host cannot set a response header, so the edge Worker adds them
+(`worker/src/links.ts`, ADR 0018). Only IANA-registered relation types are used,
+the targets are root-relative, and they mirror the origin entry of the RFC 9727
+catalog above, so the header and the catalog describe the same surface. The
+header rides on both the HTML homepage and its negotiated Markdown; every other
+path is passed through untouched. Verify:
+
+```shell
+curl -sI https://purview.dev/ | grep -i '^link:'
+```
+
+### Agent registration (auth.md)
+
+`/auth.md` is the Auth.md agent-registration document. purview.dev is a public
+static site with **no login**, so the document is deliberately self-contained: it
+names the agent audience and states that there is no registration or provisioning
+endpoint, no OAuth Protected Resource Metadata or authorization-server metadata,
+no `agent_auth` block and no credentials — the only supported method is
+`anonymous`. It also points agents at the machine-readable surface they can use
+without a credential (`llms.txt`, `discover.json`, the API catalog, per-page
+Markdown, the sitemaps).
+
+It is generated (`lib/discovery/auth-md.ts`, ADR 0019), served as
+`text/markdown` by the edge Worker (a static host may type a `.md` file as
+`text/plain`), and `discovery:validate` fails the build when it is missing or its
+H1 does not name `auth.md`. Verify:
+
+```shell
+curl -s https://purview.dev/auth.md | head -n 1   # expect: # auth.md
+```
 
 ## Local development
 
@@ -212,7 +344,8 @@ bun run discovery:indexnow --dry-run
 Automated (nothing to do per deploy):
 
 - [x] Sitemap index + child sitemaps generated
-- [x] `robots.txt` generated and references the sitemap
+- [x] `robots.txt` generated, references the sitemap, and declares the Content-Signal policy
+- [x] `/.well-known/api-catalog` generated (RFC 9727 linkset)
 - [x] Root `llms.txt` / `llms-full.txt` generated
 - [x] Per-project `llms.txt` / `llms-full.txt` generated
 - [x] Per-version `llms.txt` / `llms-full.txt` generated for every published channel
@@ -222,6 +355,10 @@ Automated (nothing to do per deploy):
 - [x] `discovery:validate` enforced in CI
 - [x] `check:seo` enforced in CI (titles, canonicals, one H1, project-named docs
       titles, valid JSON-LD) — ADR 0015
+- [x] Homepage discovery `Link` headers emitted by the edge Worker (RFC 8288 /
+      RFC 9727 §3) — ADR 0018
+- [x] `/auth.md` generated for a no-login site (Auth.md; states there is nothing
+      to register) — ADR 0019
 
 One-time (operator):
 
@@ -242,6 +379,15 @@ One-time (operator):
       (`https://purview.dev/projects/zodsharp/llms.txt`)
 - [ ] Verify a representative versioned LLM resource while a second channel is
       published (`https://purview.dev/projects/zodsharp/prerelease/llms.txt`)
+- [ ] Set `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` so the Markdown for
+      Agents Worker deploys (ADR 0016)
+- [ ] Verify `Accept: text/markdown` negotiation on a live page
+- [ ] Verify `https://purview.dev/.well-known/api-catalog` returns
+      `application/linkset+json` (the Worker sets the type; ADR 0017)
+- [ ] Verify the homepage `Link` headers (`curl -sI https://purview.dev/`; the
+      Worker adds them; ADR 0018)
+- [ ] Verify `/auth.md` (`curl -s https://purview.dev/auth.md | head -n 1`; the
+      Worker serves it as Markdown; ADR 0019)
 
 ## Security
 

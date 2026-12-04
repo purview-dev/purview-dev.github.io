@@ -58,6 +58,10 @@ typecheck:
 test:
     bun run test
 
+# Run the Markdown-for-agents Worker unit tests (worker/).
+worker-test:
+    bun test worker/tests
+
 # Assert the built output (llms files, sitemap, robots, no secrets).
 test-dist:
     bun run test:dist
@@ -136,5 +140,5 @@ clean:
     bun run clean
 
 # Authoritative validation: run everything needed to prove the site is safe to merge.
-validate: format-check lint typecheck test check-assets check-projects build discovery-validate check-seo check-links check-generated test-dist
+validate: format-check lint typecheck test worker-test check-assets check-projects build discovery-validate check-seo check-links check-generated test-dist
     @echo "Validation passed."

@@ -5,12 +5,15 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 import { DOCS_OUTPUT_DIR } from '../docs/aggregate';
+import { renderApiCatalog } from './api-catalog';
+import { renderAuthMd } from './auth-md';
 import {
   buildDeploymentState,
   buildDiscoveryManifest,
   buildManifestProjects,
   serializeJson,
 } from './manifest';
+import { docsPageMarkdownPath } from './page-markdown';
 import { renderProjectLlms, renderProjectLlmsFull } from './project-llms';
 import {
   buildResources,
@@ -22,6 +25,8 @@ import {
 import { renderRobotsTxt } from './robots';
 import { latestLastmod, renderSitemapIndex, renderUrlset } from './sitemap';
 import {
+  API_CATALOG_PATH,
+  AUTH_MD_PATH,
   SITEMAP_INDEX_PATH,
   docsChannelUrl,
   docsUrl,
@@ -94,6 +99,11 @@ export function emitDiscoveryArtifacts(options: EmitOptions): EmitResult {
   );
 
   write('robots.txt', renderRobotsTxt());
+  // RFC 9727 API catalog: an index of the origin's machine-readable surface.
+  write(API_CATALOG_PATH.replace(/^\//, ''), renderApiCatalog(documentedProjects(ctx)));
+  // Agent registration (Auth.md): this site has no login, so the document exists
+  // to say there is nothing to register — see `lib/discovery/auth-md.ts`.
+  write(AUTH_MD_PATH.replace(/^\//, ''), renderAuthMd());
 
   const manifest = buildDiscoveryManifest({
     resources,
@@ -158,6 +168,19 @@ export function emitDiscoveryArtifacts(options: EmitOptions): EmitResult {
           summaryUrl: projectChannelLlmsUrl(project.id, channelId, isDefault),
         }),
       );
+      // Each page is also published as its own Markdown document, a sibling of
+      // the built `index.html`, so a `text/markdown` request for one page can be
+      // answered with that page instead of the whole project corpus. The Worker
+      // in `worker/` maps a page URL to this sibling (`<page-url>index.md`).
+      for (const page of channel?.pages ?? []) {
+        const content = readPage(page.slug);
+        if (content) {
+          write(
+            docsPageMarkdownPath(project.id, channelId, isDefault, page.slug).replace(/^\//, ''),
+            content.endsWith('\n') ? content : `${content}\n`,
+          );
+        }
+      }
     }
   }
 
