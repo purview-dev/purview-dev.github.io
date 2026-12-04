@@ -37,10 +37,13 @@ Purview-Dev catalogue and documentation.
   issued;
 - no API keys, client registration, tokens or secrets.
 
-There is no OAuth 2.0 / OIDC authorization server, so no
-\`/.well-known/oauth-protected-resource\`, no
-\`/.well-known/oauth-authorization-server\` and no \`agent_auth\` block are
-published. A request for credentials does not originate from this site.
+There is no OAuth 2.0 / OIDC authorization server and no protected resource, so
+there is no credential to obtain. The origin does publish the two OAuth discovery
+documents — \`/.well-known/oauth-protected-resource\` (RFC 9728) and
+\`/.well-known/oauth-authorization-server\` (RFC 8414) — but only so an agent
+resolves the standard paths to that answer: they are self-describing no-auth
+stubs that name no working endpoint. There is no \`agent_auth\` block, and a
+request for credentials does not originate from this site.
 
 ## Supported methods
 
@@ -61,6 +64,15 @@ automated systems is declared machine-readably in [robots.txt](/robots.txt)
 - \`/llms.txt\`, \`/llms-full.txt\` — the site's documentation for language models.
 - \`/discover.json\` — the machine-readable site map.
 - \`/.well-known/api-catalog\` — the RFC 9727 linkset.
+- \`/.well-known/agent-card.json\` — the A2A Agent Card for the read-only
+  documentation surface.
+- \`/.well-known/oauth-protected-resource\` — states that no credential is needed.
+- \`/.well-known/acp.json\` — states that there is no commerce surface.
+- \`/.well-known/agent-skills/index.json\` — the Agent Skills this origin publishes.
+- \`/.well-known/mcp/server-card.json\` and \`/mcp\` — a read-only MCP server for
+  the catalogue and the documentation.
+- \`/.well-known/http-message-signatures-directory\` — the Web Bot Auth key that
+  verifies requests this origin sends.
 - Any page with \`Accept: text/markdown\` — its Markdown representation.
 - \`/sitemap-index.xml\` — the sitemaps.
 `;

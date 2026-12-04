@@ -1,6 +1,6 @@
 # ADR 0019 — `/auth.md` for a site with no login
 
-- Status: accepted
+- Status: accepted (superseded in part by [ADR 0020](./0020-agent-and-oauth-discovery.md))
 - Date: 2026-04-12
 
 ## Context

@@ -22,14 +22,21 @@ describe('auth.md (agent registration)', () => {
     expect(content).toContain('`POST /agent/auth`');
   });
 
-  test('publishes no OAuth metadata and says so explicitly', () => {
+  test('describes the OAuth metadata as a self-describing no-auth stub', () => {
     expect(content).toContain('`agent_auth` block');
     expect(content).toContain('`/.well-known/oauth-protected-resource`');
     expect(content).toContain('`/.well-known/oauth-authorization-server`');
+    expect(content).toMatch(/no-auth\s+stubs/i);
   });
 
   test('points at the machine-readable surface that needs no credentials', () => {
-    for (const path of ['/llms.txt', '/discover.json', '/.well-known/api-catalog']) {
+    for (const path of [
+      '/llms.txt',
+      '/discover.json',
+      '/.well-known/api-catalog',
+      '/.well-known/agent-card.json',
+      '/.well-known/acp.json',
+    ]) {
       expect(content).toContain(path);
     }
   });

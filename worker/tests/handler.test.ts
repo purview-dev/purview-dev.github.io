@@ -202,3 +202,86 @@ describe('auth.md', () => {
     expect(response.status).toBe(404);
   });
 });
+
+describe('OAuth .well-known JSON', () => {
+  test('serves the extension-less authorization-server metadata as JSON', async () => {
+    const { calls } = stub(
+      () =>
+        new Response('{"issuer":"https://purview.dev"}', {
+          status: 200,
+          headers: { 'content-type': 'application/octet-stream' },
+        }),
+    );
+    const response = await handler.fetch(
+      new Request('https://purview.dev/.well-known/oauth-authorization-server'),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('application/json; charset=utf-8');
+    expect(await response.text()).toBe('{"issuer":"https://purview.dev"}');
+    expect(calls).toEqual(['https://purview.dev/.well-known/oauth-authorization-server']);
+  });
+
+  test('serves the extension-less protected-resource metadata as JSON', async () => {
+    stub(
+      () =>
+        new Response('{"resource":"https://purview.dev"}', {
+          status: 200,
+          headers: { 'content-type': 'application/octet-stream' },
+        }),
+    );
+    const response = await handler.fetch(
+      new Request('https://purview.dev/.well-known/oauth-protected-resource'),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('application/json; charset=utf-8');
+  });
+
+  test('propagates a missing document instead of inventing one', async () => {
+    stub(() => new Response('Not Found', { status: 404 }));
+    const response = await handler.fetch(
+      new Request('https://purview.dev/.well-known/oauth-protected-resource'),
+    );
+    expect(response.status).toBe(404);
+  });
+});
+
+describe('Web Bot Auth directory', () => {
+  test('serves the extension-less JWKS directory as JSON', async () => {
+    const { calls } = stub(
+      () =>
+        new Response('{"keys":[]}', {
+          status: 200,
+          headers: { 'content-type': 'application/octet-stream' },
+        }),
+    );
+    const response = await handler.fetch(
+      new Request('https://purview.dev/.well-known/http-message-signatures-directory'),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('application/json; charset=utf-8');
+    expect(await response.text()).toBe('{"keys":[]}');
+    expect(calls).toEqual(['https://purview.dev/.well-known/http-message-signatures-directory']);
+  });
+});
+
+describe('MCP endpoint', () => {
+  test('routes POST /mcp to the read-only MCP server', async () => {
+    stub(() => Response.json({ projects: [] }));
+    const response = await handler.fetch(
+      new Request('https://purview.dev/mcp', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { result?: { serverInfo?: { name?: string } } };
+    expect(body.result?.serverInfo?.name).toBeTruthy();
+  });
+
+  test('answers 405 to a GET /mcp', async () => {
+    stub(() => new Response('origin', { status: 200 }));
+    const response = await handler.fetch(new Request('https://purview.dev/mcp'));
+    expect(response.status).toBe(405);
+  });
+});

@@ -312,6 +312,16 @@ async function run(): Promise<number> {
   requireDistFile('discover.json');
   requireDistFile('robots.txt');
   requireDistFile('auth.md');
+  // Agent-readiness discovery surfaces (ADR 0020): the standard paths an agent
+  // probes, generated for this public site so they resolve instead of 404ing.
+  requireDistFile('.well-known/agent-card.json');
+  requireDistFile('.well-known/oauth-authorization-server');
+  requireDistFile('.well-known/oauth-protected-resource');
+  requireDistFile('.well-known/acp.json');
+  // Agent Skills, MCP and Web Bot Auth surfaces (ADR 0021).
+  requireDistFile('.well-known/agent-skills/index.json');
+  requireDistFile('.well-known/mcp/server-card.json');
+  requireDistFile('.well-known/http-message-signatures-directory');
 
   validateProjectLlmsBundles();
   validateProjectAssets();

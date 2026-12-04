@@ -168,6 +168,12 @@ jobs:
         with:
           # Build output is written into the `src/` package (see package.json).
           path: ./src/dist
+          # The RFC 9727 API catalog lives at `.well-known/api-catalog`, and this
+          # action drops dot-files and dot-directories by default — so the file is
+          # built and validated but never reaches GitHub Pages, and the edge Worker
+          # then faithfully propagates the origin's 404. `true` ships hidden files
+          # (it still excludes `.git`/`.github`).
+          include-hidden-files: true
 
   deploy:
     needs: build

@@ -75,6 +75,9 @@ const ogImage = absoluteUrl(image ?? '/og/default.png');
     <script>
       import '~/scripts/mermaid';
     </script>
+    <script>
+      import '~/scripts/webmcp';
+    </script>
     {
       structuredData && (
         <script is:inline type="application/ld+json" set:html={JSON.stringify(structuredData)} />

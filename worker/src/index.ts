@@ -1,4 +1,5 @@
 import { API_CATALOG_PATH, linkHeaderValues } from './links';
+import { MCP_PATH, createMcpServer } from './mcp';
 import {
   FALLBACK_MARKDOWN_PATH,
   estimateTokens,
@@ -25,6 +26,13 @@ import {
  *   whatever representation it served (ADR 0018).
  * - **Agent registration `/auth.md`.** Served as Markdown whatever the host typed
  *   the file as; the document states there is nothing to register (ADR 0019).
+ * - **OAuth `.well-known` JSON.** The authorization-server and protected-resource
+ *   metadata published for a public site with no login are served as
+ *   `application/json` whatever the host typed an extension-less file as
+ *   (ADR 0020).
+ * - **Read-only MCP server (`/mcp`).** The endpoint the MCP Server Card
+ *   advertises: JSON-RPC tools and resources over the catalogue and the
+ *   documentation, all read-only (ADR 0021).
  *
  * Every other request is passed straight through to the origin, so HTML stays
  * the default and nothing else changes. See `README.md` next to this file for
@@ -34,12 +42,29 @@ import {
 
 const MARKDOWN_CONTENT_TYPE = 'text/markdown; charset=utf-8';
 const LINKSET_CONTENT_TYPE = 'application/linkset+json; charset=utf-8';
+const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
 
 /** RFC 9727 API catalog path, also advertised as the homepage `api-catalog` link. */
 export { API_CATALOG_PATH };
 
 /** Auth.md agent-registration document, served as Markdown whatever the host types it. */
 export const AUTH_MD_PATH = '/auth.md';
+
+/**
+ * Extension-less `.well-known` JSON documents: the OAuth authorization-server
+ * metadata (RFC 8414), the protected-resource metadata (RFC 9728) published for a
+ * public site with no login (ADR 0020), and the Web Bot Auth JWKS directory
+ * (ADR 0021). A static host types an extension-less file as
+ * `application/octet-stream`, which an agent that checks the media type will
+ * skip, so the type is set here. The `.json` surfaces (`agent-card.json`,
+ * `acp.json`, `mcp/server-card.json`, `agent-skills/index.json`) are typed
+ * correctly by the host already.
+ */
+export const JSON_WELL_KNOWN_PATHS: readonly string[] = [
+  '/.well-known/oauth-authorization-server',
+  '/.well-known/oauth-protected-resource',
+  '/.well-known/http-message-signatures-directory',
+];
 
 /**
  * Marks a subrequest this Worker made. When it re-enters the Worker, the
@@ -96,6 +121,26 @@ async function serveAuthMd(request: Request): Promise<Response> {
   return new Response(body, {
     status: 200,
     headers: { 'content-type': MARKDOWN_CONTENT_TYPE, 'cache-control': 'public, max-age=300' },
+  });
+}
+
+/**
+ * Serve an extension-less `.well-known` JSON document with `application/json`.
+ * A static host types such a file as `application/octet-stream`, which an agent
+ * that checks the media type will skip, so the header is set here (ADR 0020).
+ */
+async function serveJsonWellKnown(request: Request, path: string): Promise<Response> {
+  const source = await fetchOrigin(request, path);
+  const body = await source.text();
+  if (!source.ok) {
+    return new Response(body || 'Not found', {
+      status: source.status,
+      headers: { 'content-type': 'text/plain; charset=utf-8' },
+    });
+  }
+  return new Response(body, {
+    status: 200,
+    headers: { 'content-type': JSON_CONTENT_TYPE, 'cache-control': 'public, max-age=300' },
   });
 }
 
@@ -161,6 +206,18 @@ export default {
     // file as (a static host may serve it as text/plain).
     if (request.method === 'GET' && pathname === AUTH_MD_PATH) {
       return serveAuthMd(request);
+    }
+    // The extension-less OAuth `.well-known` documents are JSON whatever the host
+    // typed them as (a static host types an extension-less file as
+    // application/octet-stream) — ADR 0020.
+    if (request.method === 'GET' && JSON_WELL_KNOWN_PATHS.includes(pathname)) {
+      return serveJsonWellKnown(request, pathname);
+    }
+    // The read-only MCP server the MCP Server Card advertises (ADR 0021). It
+    // answers a JSON-RPC `POST /mcp`; its subrequests go to the origin through
+    // `fetchOrigin`, so they carry the bypass header and are not re-handled.
+    if (pathname === MCP_PATH) {
+      return createMcpServer({ fetchPath: (path) => fetchOrigin(request, path) })(request);
     }
     // Only GET (negotiation and links) and HEAD (links) carry edge behaviour;
     // every other method is passthrough.

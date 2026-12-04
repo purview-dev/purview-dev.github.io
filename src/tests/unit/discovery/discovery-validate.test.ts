@@ -1,9 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
+  validateAcpDiscovery,
+  validateAgentCard,
   validateApiCatalog,
   validateAuthMd,
   validateIndexNowKeyFile,
+  validateOAuthAuthorizationServerMetadata,
+  validateOAuthProtectedResourceMetadata,
   validateRobotsContentSignal,
 } from '../../../scripts/discovery/validate';
 
@@ -168,5 +172,134 @@ describe('auth.md validation', () => {
     const errors = validateAuthMd('# Authentication\n');
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain('does not contain "auth.md"');
+  });
+});
+
+/**
+ * The A2A Agent Card (`/.well-known/agent-card.json`) is the document the
+ * readiness scanner parses, so the validator enforces the A2A spec's required
+ * fields — identity, an interface with a URL and transport, capabilities and
+ * skills — and never accepts a half-formed card (ADR 0020).
+ */
+describe('agent card validation', () => {
+  const valid = JSON.stringify({
+    name: 'Purview Documentation',
+    version: '0.12.0',
+    description: 'Read-only documentation surface.',
+    supportedInterfaces: [{ url: 'https://purview.dev/', transport: 'HTTP+JSON' }],
+    capabilities: { streaming: false, pushNotifications: false },
+    skills: [{ id: 'docs', name: 'Docs', description: 'Answer questions.' }],
+  });
+
+  test('accepts a complete card', () => {
+    expect(validateAgentCard(valid)).toEqual([]);
+  });
+
+  test('rejects content that is not JSON', () => {
+    expect(validateAgentCard('nope')[0]).toContain('not valid JSON');
+  });
+
+  test('rejects a missing identity field', () => {
+    const parsed = JSON.parse(valid) as Record<string, unknown>;
+    parsed.version = '';
+    const errors = validateAgentCard(JSON.stringify(parsed));
+    expect(errors.some((error) => error.includes('"version"'))).toBe(true);
+  });
+
+  test('rejects an interface without a URL or a transport', () => {
+    const parsed = JSON.parse(valid) as Record<string, unknown>;
+    parsed.supportedInterfaces = [{ url: 'not-a-url' }];
+    const errors = validateAgentCard(JSON.stringify(parsed));
+    expect(errors.some((error) => error.includes('absolute service URL'))).toBe(true);
+    expect(errors.some((error) => error.includes('transport protocol'))).toBe(true);
+  });
+
+  test('rejects a skill without an id, name or description', () => {
+    const parsed = JSON.parse(valid) as Record<string, unknown>;
+    parsed.skills = [{ id: 'docs' }];
+    const errors = validateAgentCard(JSON.stringify(parsed));
+    expect(errors.some((error) => error.includes('"name"'))).toBe(true);
+    expect(errors.some((error) => error.includes('"description"'))).toBe(true);
+  });
+});
+
+/**
+ * The OAuth metadata (`/.well-known/oauth-authorization-server` and
+ * `/.well-known/oauth-protected-resource`) is a no-auth stub for this site, so
+ * the validator pins the exact fields RFC 8414 / RFC 9728 require (ADR 0020).
+ */
+describe('OAuth metadata validation', () => {
+  const server = JSON.stringify({
+    issuer: 'https://purview.dev',
+    authorization_endpoint: 'https://purview.dev/oauth/authorize',
+    token_endpoint: 'https://purview.dev/oauth/token',
+    jwks_uri: 'https://purview.dev/.well-known/jwks.json',
+    grant_types_supported: ['authorization_code'],
+    response_types_supported: ['code'],
+  });
+  const resource = JSON.stringify({
+    resource: 'https://purview.dev',
+    authorization_servers: ['https://purview.dev'],
+  });
+
+  test('accepts complete authorization-server and protected-resource metadata', () => {
+    expect(validateOAuthAuthorizationServerMetadata(server)).toEqual([]);
+    expect(validateOAuthProtectedResourceMetadata(resource)).toEqual([]);
+  });
+
+  test('rejects an authorization-server document with a relative endpoint', () => {
+    const parsed = JSON.parse(server) as Record<string, unknown>;
+    parsed.token_endpoint = '/oauth/token';
+    const errors = validateOAuthAuthorizationServerMetadata(JSON.stringify(parsed));
+    expect(errors.some((error) => error.includes('"token_endpoint"'))).toBe(true);
+  });
+
+  test('rejects an authorization-server document with no grant or response types', () => {
+    const parsed = JSON.parse(server) as Record<string, unknown>;
+    parsed.grant_types_supported = [];
+    parsed.response_types_supported = [];
+    const errors = validateOAuthAuthorizationServerMetadata(JSON.stringify(parsed));
+    expect(errors.some((error) => error.includes('grant_types_supported'))).toBe(true);
+    expect(errors.some((error) => error.includes('response_types_supported'))).toBe(true);
+  });
+
+  test('rejects protected-resource metadata with no authorization_servers', () => {
+    const errors = validateOAuthProtectedResourceMetadata(
+      JSON.stringify({ resource: 'https://purview.dev' }),
+    );
+    expect(errors[0]).toContain('no authorization_servers');
+  });
+});
+
+/**
+ * The ACP discovery document (`/.well-known/acp.json`) is a non-commerce stub
+ * for this site; the validator enforces the shape the readiness check reads
+ * (ADR 0020).
+ */
+describe('ACP discovery validation', () => {
+  const valid = JSON.stringify({
+    protocol: { name: 'acp', version: '2026-04-17', supported_versions: ['2026-04-17'] },
+    api_base_url: 'https://purview.dev',
+    transports: ['rest'],
+    capabilities: { services: ['checkout'] },
+  });
+
+  test('accepts a complete document', () => {
+    expect(validateAcpDiscovery(valid)).toEqual([]);
+  });
+
+  test('rejects a protocol name other than "acp"', () => {
+    const parsed = JSON.parse(valid) as { protocol: { name: string } };
+    parsed.protocol.name = 'ucp';
+    expect(validateAcpDiscovery(JSON.stringify(parsed))[0]).toContain('is not "acp"');
+  });
+
+  test('rejects a non-absolute api_base_url, no transports and no services', () => {
+    const errors = validateAcpDiscovery(
+      JSON.stringify({ protocol: { name: 'acp', version: '2026-04-17' }, api_base_url: '/acp' }),
+    );
+    expect(errors.some((error) => error.includes('api_base_url'))).toBe(true);
+    expect(errors.some((error) => error.includes('transports'))).toBe(true);
+    expect(errors.some((error) => error.includes('capabilities.services'))).toBe(true);
   });
 });

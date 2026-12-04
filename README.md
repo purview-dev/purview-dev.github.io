@@ -612,8 +612,11 @@ generated discovery layer: a partitioned sitemap (`/sitemap-index.xml` →
 is derived from the project catalogue, the docs manifest and the release cache —
 there is no hand-maintained URL list. The homepage response advertises that
 surface through HTTP `Link` headers (RFC 8288 / RFC 9727 §3), added by the edge
-Worker, and a self-contained `/auth.md` records that the site has no login (so
-there is no agent registration to complete). After a successful deployment,
+Worker, and `/auth.md` plus the A2A Agent Card, OAuth and ACP discovery documents
+(`/.well-known/agent-card.json`, `oauth-authorization-server`,
+`oauth-protected-resource`, `acp.json`) record that the site has no login, no
+authorization server and no commerce (ADR 0019, ADR 0020). After a successful
+deployment,
 IndexNow notifies participating engines about changed URLs only.
 
 ```shell
