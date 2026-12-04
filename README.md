@@ -610,8 +610,11 @@ generated discovery layer: a partitioned sitemap (`/sitemap-index.xml` →
 `/sitemaps/{pages,projects,llms}.xml`), `robots.txt`, root and per-project
 `llms.txt` / `llms-full.txt`, and a Purview-specific `/discover.json`. Everything
 is derived from the project catalogue, the docs manifest and the release cache —
-there is no hand-maintained URL list. After a successful deployment, IndexNow
-notifies participating engines about changed URLs only.
+there is no hand-maintained URL list. The homepage response advertises that
+surface through HTTP `Link` headers (RFC 8288 / RFC 9727 §3), added by the edge
+Worker, and a self-contained `/auth.md` records that the site has no login (so
+there is no agent registration to complete). After a successful deployment,
+IndexNow notifies participating engines about changed URLs only.
 
 ```shell
 bun run discovery:validate            # validate the built discovery artifacts

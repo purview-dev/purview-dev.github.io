@@ -442,6 +442,28 @@ describe('built SEO outputs', () => {
     expect(content).toContain('Sitemap: https://purview.dev/sitemap-index.xml');
   });
 
+  test('robots.txt declares a Content-Signal policy', () => {
+    const content = requireBuilt('robots.txt');
+    expect(content).toContain('Content-Signal: search=yes, ai-input=yes, ai-train=yes');
+  });
+
+  test('publishes the RFC 9727 API catalog', () => {
+    const catalog = JSON.parse(requireBuilt('.well-known/api-catalog')) as {
+      linkset: { anchor?: string }[];
+    };
+    expect(Array.isArray(catalog.linkset)).toBe(true);
+    expect(catalog.linkset.length).toBeGreaterThan(1);
+    expect(catalog.linkset[0]?.anchor).toBe('https://purview.dev/');
+  });
+
+  test('publishes a self-contained auth.md that states there is no login', () => {
+    const content = requireBuilt('auth.md');
+    const h1 = content.match(/^#[ \t]+(.+)$/m)?.[1] ?? '';
+    expect(h1.toLowerCase()).toContain('auth.md');
+    expect(content).toMatch(/no login/i);
+    expect(content).toContain('/llms.txt');
+  });
+
   test('discover.json is generated and references the canonical site', () => {
     const manifest = JSON.parse(requireBuilt('discover.json')) as {
       schemaVersion: number;

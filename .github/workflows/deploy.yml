@@ -181,6 +181,54 @@ jobs:
         # actions/deploy-pages v5.0.1
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
 
+  worker:
+    # The Markdown-for-Agents / API-catalog Worker (`worker/`, ADRs 0016-0017).
+    # It fronts purview.dev at the Cloudflare edge, so it is deployed as part of
+    # this deployment — after the site, so the pages and files it serves are live
+    # first. It is skipped (never fails) when the Cloudflare credentials are not
+    # configured, so a fork or a contributor without them is never blocked.
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        # actions/checkout v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Install Bun
+        # oven-sh/setup-bun v2.2.0
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.4.4
+
+      - name: Check for Cloudflare credentials
+        id: creds
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$TOKEN" ] && [ -n "$ACCOUNT" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID are not set; skipping the Worker deploy."
+          fi
+
+      - name: Test the Worker
+        if: steps.creds.outputs.ready == 'true'
+        run: bun test worker/tests
+
+      - name: Deploy the Worker
+        if: steps.creds.outputs.ready == 'true'
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        # Pinned so the deploy is reproducible; `wrangler deploy` bundles the
+        # TypeScript entry point, so the Worker needs no build step.
+        run: bunx wrangler@4.171.0 deploy
+
   indexnow:
     # Runs only after a successful production deployment. A failed deploy must
     # never tell search engines that new URLs are live. The site deployment

@@ -311,6 +311,7 @@ async function run(): Promise<number> {
   requireDistFile('sitemaps/llms.xml');
   requireDistFile('discover.json');
   requireDistFile('robots.txt');
+  requireDistFile('auth.md');
 
   validateProjectLlmsBundles();
   validateProjectAssets();

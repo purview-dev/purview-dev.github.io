@@ -3,6 +3,7 @@ import DefaultHead from '@astrojs/starlight/components/Head.astro';
 import { readDocsManifest } from '~/lib/docs/aggregate';
 import { CHANNEL_LABELS, channelBasePath, channelDisplayLabel } from '~/lib/docs/channels';
 import { docSectionTrail } from '~/lib/docs/sidebar';
+import { docsPageMarkdownPath } from '~/lib/discovery/page-markdown';
 import { projectChannelLlmsFullUrl } from '~/lib/discovery/urls';
 import { getProjects } from '~/lib/manifest/load';
 import { docsIndexTitle, docsPageTitle } from '~/lib/seo';
@@ -31,13 +32,21 @@ const fullUrl =
   sourceProject === undefined
     ? null
     : projectChannelLlmsFullUrl(sourceProject, channel?.id ?? 'live', channel?.default ?? true);
+// Prefer the page's own Markdown sibling — the page, not the whole project
+// corpus — and fall back to the corpus when the page is not in the manifest
+// (so the link never points at nothing).
+const pageMarkdownUrl =
+  sourceProject !== undefined && page && channel ?
+    absoluteUrl(docsPageMarkdownPath(sourceProject, channel.id, channel.default, page.slug))
+  : null;
+const markdownUrl = pageMarkdownUrl ?? fullUrl;
 const alternateLinks =
-  hasMachineReadable && fullUrl ?
+  hasMachineReadable && markdownUrl ?
     [
       {
-        href: fullUrl,
+        href: markdownUrl,
         type: 'text/markdown',
-        title: `${data?.title ?? sourceProject} — machine-readable documentation`,
+        title: `${data?.title ?? sourceProject} — Markdown`,
       },
     ]
   : [];

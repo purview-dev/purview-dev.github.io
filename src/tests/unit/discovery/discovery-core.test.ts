@@ -3,6 +3,7 @@ import type { DiscoverableResource } from '../../../src/lib/discovery/types';
 import { describe, expect, test } from 'bun:test';
 
 import { latestTimestamp, parseGitLogDates } from '../../../src/lib/discovery/last-modified';
+import { renderRobotsTxt } from '../../../src/lib/discovery/robots';
 import { renderSitemapIndex, renderUrlset } from '../../../src/lib/discovery/sitemap';
 import {
   canonical,
@@ -95,6 +96,23 @@ describe('sitemap generation', () => {
     const xml = renderUrlset([resource('https://purview.dev/?a=1&b=2')]);
     expect(xml).toContain('&amp;');
     expect(xml).not.toContain('?a=1&b=2');
+  });
+});
+
+describe('robots.txt generation', () => {
+  test('declares the Content-Signal policy for all three categories', () => {
+    const robots = renderRobotsTxt();
+    expect(robots).toContain('Content-Signal: search=yes, ai-input=yes, ai-train=yes');
+    // The signal is declared once, in the site-wide "*" group.
+    expect(robots).toMatch(/User-agent: \*\nAllow: \/\nContent-Signal:/);
+  });
+
+  test('permits the search and AI search crawlers and points at the sitemap', () => {
+    const robots = renderRobotsTxt();
+    expect(robots).toContain('User-agent: *');
+    expect(robots).toContain('User-agent: OAI-SearchBot');
+    expect(robots).toContain('User-agent: QwantBot');
+    expect(robots).toContain(`Sitemap: ${sitemapIndexUrl()}`);
   });
 });
 

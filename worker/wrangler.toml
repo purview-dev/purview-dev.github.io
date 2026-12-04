@@ -1,0 +1,14 @@
+name = "purview-markdown-for-agents"
+main = "src/index.ts"
+compatibility_date = "2026-03-01"
+
+# Expose a workers.dev URL so the behaviour can be verified on its own before the
+# route below puts the Worker in front of the live site.
+workers_dev = true
+
+# Front the whole zone so any page URL can answer `Accept: text/markdown`.
+# Non-Markdown requests are passed through to the GitHub Pages origin untouched.
+# Verify on the workers.dev URL first; promote by keeping this route.
+routes = [{ pattern = "purview.dev/*", zone_name = "purview.dev" }]
+
+observability = { enabled = true }

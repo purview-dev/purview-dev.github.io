@@ -16,6 +16,7 @@ import { emitDiscoveryArtifacts } from '../src/lib/discovery/emit';
  *
  * - `/sitemap-index.xml` + `/sitemaps/{pages,projects,llms}.xml`
  * - `/robots.txt`
+ * - `/auth.md` (agent registration: states there is nothing to register)
  * - `/discover.json` (Purview-specific; see `docs/discovery.md`)
  * - `/projects/<slug>/llms.txt` + `/projects/<slug>/llms-full.txt`
  * - `.cache/discovery/state.json` (internal, never published)

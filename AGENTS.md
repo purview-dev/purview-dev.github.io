@@ -22,7 +22,15 @@ from the repository root and delegated to the package.
 
 - **Runtime / package manager:** Bun 1.4.4 (`packageManager` pinned; `bun.lock` committed).
 - **Framework:** Astro 7 with Starlight 0.42, Tailwind 4, and four small Preact islands. Output is
-  static HTML; nothing depends on a server at runtime.
+  static HTML served from GitHub Pages.
+- **Edge behaviour lives in `worker/`.** The one runtime component is the small dependency-free
+  Cloudflare Worker in `worker/`. It sits in front of the origin and shapes responses a static file
+  host cannot — `Accept: text/markdown` negotiation, the RFC 9727 `/.well-known/api-catalog` media
+  type, the homepage discovery `Link` headers — and passes every other request through untouched
+  (ADR 0016, ADR 0018). **This is the designated place for that kind of work:** anything that needs a
+  request header read or a response header set (a new `.well-known` media type, content negotiation,
+  HTML headers GitHub Pages cannot express) is added there and tested in `worker/tests/`, never
+  bolted onto the build, which only ever writes files.
 - **All code is TypeScript.** Linting/formatting use the Oxc toolchain (`oxlint`, `oxfmt`).
   `oxfmt` does **not** support `.astro` yet (oxc-project/oxc#15665) — format those by hand and rely
   on `astro check` + oxlint.
@@ -193,4 +201,9 @@ src/src/data/projects/<id>.yml` against a clone of its repository.
 | Live examples | `src/src/pages/examples/<project-id>.mdx` (linked from the project page automatically) |
 | Validation | `justfile`, `src/scripts/{check-links,check-generated,check-assets,check-projects,check-seo}.ts` |
 | Upstream-triggered rebuilds | `.github/workflows/upstream-refresh.yml`, `src/scripts/upstream-state.ts`, `src/src/lib/upstream.ts` (ADR 0014) |
+| Edge response behaviour (headers, negotiation, `.well-known` types) | `worker/src/index.ts`, `worker/wrangler.toml`, `worker/README.md` (ADR 0016, ADR 0018) |
+| Markdown for agents | `worker/` (Cloudflare Worker, deployed by `.github/workflows/deploy.yml`), `src/src/lib/discovery/page-markdown.ts` (ADR 0016) |
+| API catalog (RFC 9727) | `src/src/lib/discovery/api-catalog.ts` (ADR 0017), `/.well-known/api-catalog` |
+| Discovery `Link` headers (RFC 8288 / RFC 9727 §3) | `worker/src/links.ts`, `worker/src/index.ts` (ADR 0018) |
+| Agent registration (Auth.md) | `src/src/lib/discovery/auth-md.ts`, `/auth.md` (ADR 0019) |
 | Architecture decisions | `docs/decisions/*.md` |

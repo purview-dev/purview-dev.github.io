@@ -36,6 +36,10 @@ export const SITEMAP_PROJECTS_PATH = '/sitemaps/projects.xml';
 export const SITEMAP_LLMS_PATH = '/sitemaps/llms.xml';
 export const DISCOVER_JSON_PATH = '/discover.json';
 export const ROBOTS_PATH = '/robots.txt';
+/** RFC 9727 API catalog: an index of the origin's machine-readable resources. */
+export const API_CATALOG_PATH = '/.well-known/api-catalog';
+/** Auth.md agent-registration document: states that there is nothing to register. */
+export const AUTH_MD_PATH = '/auth.md';
 
 export function sitemapIndexUrl(): string {
   return canonical(SITEMAP_INDEX_PATH);
@@ -54,6 +58,12 @@ export function discoverJsonUrl(): string {
 }
 export function robotsUrl(): string {
   return canonical(ROBOTS_PATH);
+}
+export function apiCatalogUrl(): string {
+  return canonical(API_CATALOG_PATH);
+}
+export function authMdUrl(): string {
+  return canonical(AUTH_MD_PATH);
 }
 
 export function rootLlmsUrl(): string {

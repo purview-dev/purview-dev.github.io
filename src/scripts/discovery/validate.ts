@@ -6,6 +6,8 @@ import { resolve } from 'node:path';
 import { documentedProjects, loadDiscoveryContext } from '../../src/lib/discovery/resources';
 import { DISCOVERY_MANIFEST_SCHEMA_VERSION } from '../../src/lib/discovery/types';
 import {
+  API_CATALOG_PATH,
+  AUTH_MD_PATH,
   DISCOVER_JSON_PATH,
   ROBOTS_PATH,
   SITEMAP_INDEX_PATH,
@@ -26,8 +28,9 @@ import { loadProjects } from '../../src/lib/manifest/load';
  * Post-build validation of the generated discovery artifacts. It fails CI for
  * genuine discovery errors (missing files, malformed XML, non-absolute or
  * off-origin URLs, duplicate canonicals, a robots.txt that does not advertise
- * the sitemap, a discover.json that references projects that do not exist, or
- * development URLs leaking into production output).
+ * the sitemap or declare a Content-Signal policy, an API catalog that is not a
+ * valid on-origin linkset, a discover.json that references projects that do not
+ * exist, or development URLs leaking into production output).
  */
 
 const DEV_HOST_PATTERN = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d+)?/i;
@@ -81,6 +84,105 @@ export function validateIndexNowKeyFile(
   }
   if (content.trim() !== key) {
     return ['The IndexNow key verification file does not contain the configured key.'];
+  }
+  return [];
+}
+
+/**
+ * Validate the Content Signals declaration in `robots.txt`.
+ *
+ * The site must declare a preference for each of the three categories —
+ * `search`, `ai-input` and `ai-train` — so consumers never have to guess a
+ * default (https://contentsignals.org/). Returns the error messages to report:
+ * empty when every category is declared, otherwise one message per problem.
+ */
+export function validateRobotsContentSignal(robots: string): string[] {
+  const contentSignal = /Content-Signal:([^\n]+)/i.exec(robots);
+  if (!contentSignal) {
+    return ['robots.txt does not declare a Content-Signal policy.'];
+  }
+  const directives = contentSignal[1]?.toLowerCase() ?? '';
+  const errors: string[] = [];
+  for (const category of ['search', 'ai-input', 'ai-train']) {
+    if (!new RegExp(`${category}\\s*=\\s*(?:yes|no)\\b`).test(directives)) {
+      errors.push(`robots.txt Content-Signal does not declare a value for "${category}".`);
+    }
+  }
+  return errors;
+}
+
+/** The RFC 9727 relations whose values are arrays of links with `href`s. */
+const API_CATALOG_RELATIONS = [
+  'service-desc',
+  'service-doc',
+  'describedby',
+  'sitemap',
+  'alternate',
+  'status',
+] as const;
+
+/**
+ * Validate the RFC 9727 API catalog (`/.well-known/api-catalog`).
+ *
+ * It must be JSON with a non-empty `linkset` array; every entry needs an
+ * `anchor`, and every link an entry carries must stay on the canonical origin —
+ * a catalogue that points off-origin, or at nothing, is worse than none. The
+ * media type (`application/linkset+json`) is set by the edge Worker and cannot be
+ * checked from the built files, so it is asserted where it can be: `worker/`.
+ */
+export function validateApiCatalog(content: string, origin: string): string[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    return ['api-catalog is not valid JSON.'];
+  }
+  const linkset = (parsed as { linkset?: unknown }).linkset;
+  if (!Array.isArray(linkset) || linkset.length === 0) {
+    return ['api-catalog has no linkset entries.'];
+  }
+  const errors: string[] = [];
+  linkset.forEach((raw, index) => {
+    const entry = raw as Record<string, unknown>;
+    const anchor = entry.anchor;
+    if (typeof anchor !== 'string' || anchor.length === 0) {
+      errors.push(`api-catalog entry ${index} has no anchor.`);
+    } else if (!isCanonicalUrl(anchor, origin)) {
+      errors.push(`api-catalog anchor is off-origin: ${anchor}`);
+    }
+    for (const relation of API_CATALOG_RELATIONS) {
+      const links = entry[relation];
+      if (!Array.isArray(links)) {
+        continue;
+      }
+      for (const link of links) {
+        const href = (link as { href?: unknown }).href;
+        if (typeof href !== 'string' || !isCanonicalUrl(href, origin)) {
+          errors.push(`api-catalog ${relation} href is off-origin: ${String(href)}`);
+        }
+      }
+    }
+  });
+  return errors;
+}
+
+/**
+ * Validate the agent-registration document (`/auth.md`).
+ *
+ * purview.dev is a static site with no login, so the document exists to state
+ * that plainly. It must be non-empty Markdown whose first H1 contains `auth.md`
+ * — the one structural requirement the Auth.md convention makes.
+ */
+export function validateAuthMd(content: string): string[] {
+  if (content.trim().length === 0) {
+    return ['auth.md is empty.'];
+  }
+  const headings = [...content.matchAll(/^#[ \t]+(.+)$/gm)].map((match) => match[1]?.trim() ?? '');
+  if (headings.length === 0) {
+    return ['auth.md has no H1 heading.'];
+  }
+  if (!(headings[0] ?? '').toLowerCase().includes('auth.md')) {
+    return ['auth.md H1 heading does not contain "auth.md".'];
   }
   return [];
 }
@@ -178,6 +280,33 @@ export function validateDiscovery(
     }
     if (!/User-agent:\s*QwantBot/i.test(robots)) {
       fail('robots.txt does not explicitly permit QwantBot.');
+    }
+    // Content Signals (https://contentsignals.org/): every category must be
+    // declared so consumers never have to guess a default.
+    for (const error of validateRobotsContentSignal(robots)) {
+      fail(error);
+    }
+  }
+
+  // --- api-catalog (RFC 9727) ---------------------------------------------
+  const apiCatalog = readDist(API_CATALOG_PATH);
+  if (!apiCatalog) {
+    fail(`Missing API catalog: ${API_CATALOG_PATH}`);
+  } else {
+    scanForDevUrls('api-catalog', apiCatalog);
+    for (const error of validateApiCatalog(apiCatalog, origin)) {
+      fail(error);
+    }
+  }
+
+  // --- auth.md (agent registration; none, for a static site) --------------
+  const authMd = readDist(AUTH_MD_PATH);
+  if (!authMd) {
+    fail(`Missing auth.md: ${AUTH_MD_PATH}`);
+  } else {
+    scanForDevUrls('auth.md', authMd);
+    for (const error of validateAuthMd(authMd)) {
+      fail(error);
     }
   }
 
