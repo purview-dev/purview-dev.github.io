@@ -30,7 +30,8 @@
     "test": "bun test tests/unit",
     "test:dist": "bun test tests/dist",
     "typecheck": "astro check",
-    "upstream:state": "bun run scripts/upstream-state.ts"
+    "upstream:state": "bun run scripts/upstream-state.ts",
+    "web-bot-auth:key": "bun run scripts/web-bot-auth-key.ts"
   },
   "dependencies": {
     "@astrojs/markdown-satteri": "0.4.9",

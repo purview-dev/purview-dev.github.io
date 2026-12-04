@@ -30,6 +30,15 @@ release cache). **There is no hand-maintained list of URLs.**
 | Per-page Markdown | `/docs/<slug>/…/index.md` (a sibling of each documentation page) | integration (`lib/discovery/emit.ts`) |
 | API catalog | `/.well-known/api-catalog` (RFC 9727 linkset) | integration (`lib/discovery/api-catalog.ts`) |
 | Agent registration | `/auth.md` (Auth.md; states there is no login or registration) | integration (`lib/discovery/auth-md.ts`) |
+| A2A Agent Card | `/.well-known/agent-card.json` (A2A; the read-only documentation surface) | integration (`lib/discovery/agent-card.ts`) |
+| OAuth authorization-server metadata | `/.well-known/oauth-authorization-server` (RFC 8414; a no-auth stub) | integration (`lib/discovery/oauth.ts`) |
+| OAuth protected-resource metadata | `/.well-known/oauth-protected-resource` (RFC 9728; a no-auth stub) | integration (`lib/discovery/oauth.ts`) |
+| ACP discovery | `/.well-known/acp.json` (Agentic Commerce Protocol; a non-commerce stub) | integration (`lib/discovery/acp.ts`) |
+| Agent Skills index | `/.well-known/agent-skills/index.json` (and each skill under `/.well-known/agent-skills/<name>/`) | integration (`lib/discovery/agent-skills.ts`) |
+| MCP Server Card | `/.well-known/mcp/server-card.json` (SEP-1649) | integration (`lib/discovery/mcp-server-card.ts`) |
+| Read-only MCP server | `/mcp` (JSON-RPC 2.0 over Streamable HTTP) | edge Worker (`worker/src/mcp.ts`) |
+| Web Bot Auth directory | `/.well-known/http-message-signatures-directory` (a JWKS) | integration (`lib/discovery/web-bot-auth.ts`) |
+| WebMCP tools | registered on page load (`document.modelContext`) | site layout + Starlight (`src/src/scripts/webmcp.ts`) |
 | IndexNow key file | `/<INDEXNOW_KEY>.txt` (written from the secret) | deploy workflow via `bun run discovery:key` |
 | Internal deployment state | `src/.cache/discovery/state.json` (never published) | integration |
 
@@ -334,6 +343,96 @@ H1 does not name `auth.md`. Verify:
 curl -s https://purview.dev/auth.md | head -n 1   # expect: # auth.md
 ```
 
+### Agent, OAuth and commerce discovery (ADR 0020)
+
+Agent tooling also probes four further standard paths. purview.dev has no agent task
+server, no login and no commerce, so each document is generated to state that plainly —
+an explicit stub beats a 404 an agent cannot interpret (ADR 0020):
+
+- **`/.well-known/agent-card.json`** — an A2A Agent Card. `supportedInterfaces` points
+  at the origin over `HTTP+JSON`, and a single skill describes the read-only
+  documentation surface. It names no task endpoint.
+- **`/.well-known/oauth-authorization-server`** (RFC 8414) and
+  **`/.well-known/oauth-protected-resource`** (RFC 9728) — OAuth discovery metadata for
+  a site with nothing to protect. The protected-resource document names the origin as
+  its own authorization server and points `resource_documentation` at `/auth.md`; the
+  endpoints the authorization-server document lists (`/oauth/authorize`,
+  `/oauth/token`, `/.well-known/jwks.json`) are reserved and serve nothing.
+- **`/.well-known/acp.json`** — an Agentic Commerce Protocol discovery document, shaped
+  to the spec so the (absent) commerce surface is discoverable; it states that the
+  origin sells nothing.
+
+Every document carries a top-level `_comment` that says what it is: a public,
+no-credential origin with no task server and no commerce. This is the "explicit rather
+than implied" rule of `/auth.md` (ADR 0019) applied to the paths an agent probes. The
+`.json` paths are typed `application/json` by the host; the edge Worker sets that type
+on the two extension-less OAuth paths, which a static host would otherwise serve as
+`application/octet-stream` (ADR 0020). `discovery:validate` fails the build when any of
+the four is missing or malformed. Verify:
+
+```shell
+curl -s https://purview.dev/.well-known/agent-card.json
+curl -s https://purview.dev/.well-known/oauth-protected-resource
+curl -s https://purview.dev/.well-known/acp.json
+```
+
+### Skills, MCP, WebMCP and Web Bot Auth (ADR 0021)
+
+Four further surfaces an agent probes are generated the same way — and, where the
+origin can genuinely serve them, made real rather than stubbed:
+
+- **`/.well-known/agent-skills/index.json`** — the Agent Skills Discovery index
+  (RFC v0.2.0). It lists every skill this origin publishes: the repository's own
+  skills (`purview-site-integration`, …), copied by the build under
+  `/.well-known/agent-skills/<name>/`, and the mirrored project skills at
+  `/skills/<id>/<name>/`. Each entry carries a `sha256:` digest of the `SKILL.md`
+  so a client can verify what it fetched.
+- **`/.well-known/mcp/server-card.json`** — an MCP Server Card (SEP-1649) for the
+  read-only MCP server at `/mcp` (`worker/src/mcp.ts`). `serverInfo`, a
+  `streamable-http` transport whose endpoint is `https://purview.dev/mcp`, and
+  `capabilities` (`tools` and `resources` true, `prompts` false).
+- **`/mcp`** — a dependency-free, read-only MCP server (Streamable HTTP). It
+  answers JSON-RPC `initialize`, `tools/list`, `tools/call` (`search_projects`,
+  `list_projects`, `get_project`), `resources/list`, `resources/read` and
+  `prompts/list`; it writes nothing and requires no credential. It is served by
+  the edge Worker, so it is deployed only when the Cloudflare secrets are set.
+- **`/.well-known/http-message-signatures-directory`** — a Web Bot Auth JWKS. It
+  publishes the origin's Ed25519 public key so a receiving site can verify the
+  site's own outbound bot request. `discovery:indexnow` signs its request with
+  `Signature-Agent` / `Signature-Input` / `Signature`; the private key is the
+  `WEB_BOT_AUTH_PRIVATE_JWK` secret, generated with `bun run web-bot-auth:key`.
+- **WebMCP** — `src/src/scripts/webmcp.ts` registers read-only page tools
+  (`search-projects`, `list-projects`, `open-page`) on `document.modelContext`
+  (falling back to `navigator.modelContext`) on page load, under one
+  `AbortController`. It is a no-op on a browser without the API.
+
+`discovery:validate` fails the build when the index, the card or the JWKS
+directory is missing or malformed. Verify:
+
+```shell
+curl -s https://purview.dev/.well-known/agent-skills/index.json
+curl -s https://purview.dev/.well-known/mcp/server-card.json
+curl -s https://purview.dev/.well-known/http-message-signatures-directory
+curl -s -X POST https://purview.dev/mcp -H 'content-type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+#### DNS for AI Discovery (DNS-AID)
+
+DNS-AID publishes agent endpoints in DNS under the `_agents` namespace. The zone
+is controlled separately from this repository, so this is a **one-time operator
+step** — the build cannot create it. Publish `SVCB` (or `HTTPS`) records that name
+each endpoint with its `alpn` and port, and sign the zone with DNSSEC:
+
+```dns
+_index._agents.purview.dev. 3600 IN HTTPS 1 purview.dev. alpn="h2" port=443 mandatory=alpn,port
+_a2a._agents.purview.dev.   3600 IN SVCB  1 purview.dev. alpn="a2a" port=443 mandatory=alpn,port
+_mcp._agents.purview.dev.   3600 IN SVCB  1 purview.dev. alpn="mcp" port=443 mandatory=alpn,port
+```
+
+The scanner resolves these over DNS-over-HTTPS; a validating resolver must return
+authenticated data, so DNSSEC signing is required for the check to pass.
+
 ## Local development
 
 IndexNow never runs during normal local development: it requires an explicit
@@ -365,6 +464,12 @@ Automated (nothing to do per deploy):
       RFC 9727 §3) — ADR 0018
 - [x] `/auth.md` generated for a no-login site (Auth.md; states there is nothing
       to register) — ADR 0019
+- [x] A2A Agent Card, OAuth and ACP discovery documents generated for a no-login,
+      non-commerce site — ADR 0020
+- [x] Agent Skills index, MCP Server Card and Web Bot Auth JWKS directory
+      generated — ADR 0021
+- [x] Read-only MCP server at `/mcp` (edge Worker) — ADR 0021
+- [x] WebMCP page tools registered on page load — ADR 0021
 
 One-time (operator):
 
@@ -394,6 +499,20 @@ One-time (operator):
       Worker adds them; ADR 0018)
 - [ ] Verify `/auth.md` (`curl -s https://purview.dev/auth.md | head -n 1`; the
       Worker serves it as Markdown; ADR 0019)
+- [ ] Verify `https://purview.dev/.well-known/agent-card.json` and
+      `https://purview.dev/.well-known/acp.json` (the host types them `application/json`)
+- [ ] Verify `https://purview.dev/.well-known/oauth-protected-resource` and
+      `https://purview.dev/.well-known/oauth-authorization-server` return
+      `application/json` (the Worker sets the type; ADR 0020)
+- [ ] Set `WEB_BOT_AUTH_PRIVATE_JWK` (from `bun run web-bot-auth:key`) so the
+      IndexNow request is signed (ADR 0021)
+- [ ] Verify `https://purview.dev/.well-known/agent-skills/index.json`,
+      `https://purview.dev/.well-known/mcp/server-card.json` and
+      `https://purview.dev/.well-known/http-message-signatures-directory`
+- [ ] Verify the read-only MCP endpoint
+      (`curl -s -X POST https://purview.dev/mcp -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'`)
+- [ ] Publish the DNS-AID `_agents` SVCB/HTTPS records and sign the zone with
+      DNSSEC (ADR 0021)
 
 ## Security
 

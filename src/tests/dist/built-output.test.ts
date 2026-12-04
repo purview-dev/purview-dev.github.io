@@ -456,6 +456,92 @@ describe('built SEO outputs', () => {
     expect(catalog.linkset[0]?.anchor).toBe('https://purview.dev/');
   });
 
+  test('publishes an A2A Agent Card at the well-known path', () => {
+    const card = JSON.parse(requireBuilt('.well-known/agent-card.json')) as {
+      name?: string;
+      version?: string;
+      supportedInterfaces?: { url?: string; transport?: string }[];
+      skills?: unknown[];
+    };
+    expect(card.name).toBeTruthy();
+    expect(card.version).toBeTruthy();
+    expect(card.supportedInterfaces?.[0]?.url).toBe('https://purview.dev/');
+    expect(card.supportedInterfaces?.[0]?.transport).toBeTruthy();
+    expect(card.skills?.length).toBeGreaterThan(0);
+  });
+
+  test('publishes OAuth metadata for a site with nothing to protect', () => {
+    const server = JSON.parse(requireBuilt('.well-known/oauth-authorization-server')) as {
+      issuer?: string;
+      authorization_endpoint?: string;
+      token_endpoint?: string;
+      jwks_uri?: string;
+    };
+    expect(server.issuer).toBe('https://purview.dev');
+    expect(server.authorization_endpoint).toContain('https://purview.dev/');
+    expect(server.token_endpoint).toContain('https://purview.dev/');
+    expect(server.jwks_uri).toContain('https://purview.dev/');
+    const resource = JSON.parse(requireBuilt('.well-known/oauth-protected-resource')) as {
+      resource?: string;
+      authorization_servers?: string[];
+    };
+    expect(resource.resource).toBe('https://purview.dev');
+    expect(resource.authorization_servers).toContain('https://purview.dev');
+  });
+
+  test('publishes an ACP discovery document shaped per the discovery RFC', () => {
+    const document = JSON.parse(requireBuilt('.well-known/acp.json')) as {
+      protocol?: { name?: string; version?: string };
+      api_base_url?: string;
+      transports?: string[];
+      capabilities?: { services?: string[] };
+    };
+    expect(document.protocol?.name).toBe('acp');
+    expect(document.protocol?.version).toBeTruthy();
+    expect(document.api_base_url).toBe('https://purview.dev');
+    expect(document.transports?.length).toBeGreaterThan(0);
+    expect(document.capabilities?.services?.length).toBeGreaterThan(0);
+  });
+
+  test('publishes an Agent Skills discovery index', () => {
+    const index = JSON.parse(requireBuilt('.well-known/agent-skills/index.json')) as {
+      $schema?: string;
+      skills?: { name?: string; type?: string; url?: string; digest?: string }[];
+    };
+    expect(index.$schema).toBe('https://schemas.agentskills.io/discovery/0.2.0/schema.json');
+    expect(index.skills?.length ?? 0).toBeGreaterThan(0);
+    for (const skill of index.skills ?? []) {
+      expect(skill.name).toBeTruthy();
+      expect(skill.type).toBe('skill-md');
+      expect(skill.url).toBeTruthy();
+      expect(skill.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
+    }
+  });
+
+  test('publishes an MCP Server Card for the read-only /mcp server', () => {
+    const card = JSON.parse(requireBuilt('.well-known/mcp/server-card.json')) as {
+      serverInfo?: { name?: string; version?: string };
+      transport?: { type?: string; endpoint?: string };
+      capabilities?: { tools?: boolean };
+    };
+    expect(card.serverInfo?.name).toBeTruthy();
+    expect(card.serverInfo?.version).toBeTruthy();
+    expect(card.transport?.endpoint).toBe('https://purview.dev/mcp');
+    expect(card.capabilities?.tools).toBe(true);
+  });
+
+  test('publishes a Web Bot Auth JWKS directory with a public key', () => {
+    const directory = JSON.parse(requireBuilt('.well-known/http-message-signatures-directory')) as {
+      keys?: { kty?: string; crv?: string; x?: string; d?: string }[];
+    };
+    expect(directory.keys?.length ?? 0).toBeGreaterThan(0);
+    expect(directory.keys?.[0]?.kty).toBe('OKP');
+    expect(directory.keys?.[0]?.crv).toBe('Ed25519');
+    expect(directory.keys?.[0]?.x).toBeTruthy();
+    // A public directory must never carry private material.
+    expect(directory.keys?.[0]?.d).toBeUndefined();
+  });
+
   test('publishes a self-contained auth.md that states there is no login', () => {
     const content = requireBuilt('auth.md');
     const h1 = content.match(/^#[ \t]+(.+)$/m)?.[1] ?? '';

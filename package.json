@@ -34,7 +34,8 @@
     "test": "bun run --cwd src test",
     "test:dist": "bun run --cwd src test:dist",
     "typecheck": "bun run --cwd src typecheck",
-    "upstream:state": "bun run --cwd src upstream:state"
+    "upstream:state": "bun run --cwd src upstream:state",
+    "web-bot-auth:key": "bun run --cwd src web-bot-auth:key"
   },
   "engines": {
     "bun": ">=1.4.4",

@@ -40,6 +40,24 @@ export const ROBOTS_PATH = '/robots.txt';
 export const API_CATALOG_PATH = '/.well-known/api-catalog';
 /** Auth.md agent-registration document: states that there is nothing to register. */
 export const AUTH_MD_PATH = '/auth.md';
+/** A2A Agent Card: describes the origin's read-only agent surface (ADR 0020). */
+export const AGENT_CARD_PATH = '/.well-known/agent-card.json';
+/** RFC 8414 authorization-server metadata: a no-auth stub (ADR 0020). */
+export const OAUTH_AUTHORIZATION_SERVER_PATH = '/.well-known/oauth-authorization-server';
+/** RFC 9728 protected-resource metadata: a no-auth stub (ADR 0020). */
+export const OAUTH_PROTECTED_RESOURCE_PATH = '/.well-known/oauth-protected-resource';
+/** ACP discovery document: a non-commerce stub (ADR 0020). */
+export const ACP_DISCOVERY_PATH = '/.well-known/acp.json';
+/** Agent Skills Discovery index (RFC-style well-known; ADR 0021). */
+export const AGENT_SKILLS_INDEX_PATH = '/.well-known/agent-skills/index.json';
+/** Prefix under which this origin hosts its own Agent Skills (ADR 0021). */
+export const AGENT_SKILLS_PUBLIC_PATH = '/.well-known/agent-skills';
+/** MCP Server Card: describes the read-only MCP surface (ADR 0021). */
+export const MCP_SERVER_CARD_PATH = '/.well-known/mcp/server-card.json';
+/** The Streamable HTTP MCP endpoint the server card advertises (ADR 0021). */
+export const MCP_ENDPOINT_PATH = '/mcp';
+/** Web Bot Auth JWKS directory: the origin's public signing keys (ADR 0021). */
+export const WEB_BOT_AUTH_DIRECTORY_PATH = '/.well-known/http-message-signatures-directory';
 
 export function sitemapIndexUrl(): string {
   return canonical(SITEMAP_INDEX_PATH);
@@ -64,6 +82,37 @@ export function apiCatalogUrl(): string {
 }
 export function authMdUrl(): string {
   return canonical(AUTH_MD_PATH);
+}
+export function agentCardUrl(): string {
+  return canonical(AGENT_CARD_PATH);
+}
+export function oauthAuthorizationServerUrl(): string {
+  return canonical(OAUTH_AUTHORIZATION_SERVER_PATH);
+}
+export function oauthProtectedResourceUrl(): string {
+  return canonical(OAUTH_PROTECTED_RESOURCE_PATH);
+}
+export function acpDiscoveryUrl(): string {
+  return canonical(ACP_DISCOVERY_PATH);
+}
+export function agentSkillsIndexUrl(): string {
+  return canonical(AGENT_SKILLS_INDEX_PATH);
+}
+/** Absolute URL of one Agent Skill this origin publishes. */
+export function agentSkillUrlPath(name: string): string {
+  return `${AGENT_SKILLS_PUBLIC_PATH}/${name}/SKILL.md`;
+}
+export function agentSkillUrl(name: string): string {
+  return canonical(agentSkillUrlPath(name));
+}
+export function mcpServerCardUrl(): string {
+  return canonical(MCP_SERVER_CARD_PATH);
+}
+export function mcpEndpointUrl(): string {
+  return canonical(MCP_ENDPOINT_PATH);
+}
+export function webBotAuthDirectoryUrl(): string {
+  return canonical(WEB_BOT_AUTH_DIRECTORY_PATH);
 }
 
 export function rootLlmsUrl(): string {

@@ -1,10 +1,25 @@
 import type { DiscoveryContext, SitemapPartition } from './resources';
 import type { DiscoverableResource } from './types';
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 import { DOCS_OUTPUT_DIR } from '../docs/aggregate';
+import { findWorkspaceRoot, readVersion } from '../site-version';
+import { renderAcpDiscovery } from './acp';
+import { renderAgentCard } from './agent-card';
+import {
+  collectPublishedSkills,
+  agentSkillServePath,
+  renderAgentSkillsIndex,
+} from './agent-skills';
 import { renderApiCatalog } from './api-catalog';
 import { renderAuthMd } from './auth-md';
 import {
@@ -13,6 +28,8 @@ import {
   buildManifestProjects,
   serializeJson,
 } from './manifest';
+import { renderMcpServerCard } from './mcp-server-card';
+import { renderOAuthAuthorizationServer, renderOAuthProtectedResource } from './oauth';
 import { docsPageMarkdownPath } from './page-markdown';
 import { renderProjectLlms, renderProjectLlmsFull } from './project-llms';
 import {
@@ -25,9 +42,16 @@ import {
 import { renderRobotsTxt } from './robots';
 import { latestLastmod, renderSitemapIndex, renderUrlset } from './sitemap';
 import {
+  ACP_DISCOVERY_PATH,
+  AGENT_CARD_PATH,
+  AGENT_SKILLS_INDEX_PATH,
   API_CATALOG_PATH,
   AUTH_MD_PATH,
+  MCP_SERVER_CARD_PATH,
+  OAUTH_AUTHORIZATION_SERVER_PATH,
+  OAUTH_PROTECTED_RESOURCE_PATH,
   SITEMAP_INDEX_PATH,
+  WEB_BOT_AUTH_DIRECTORY_PATH,
   docsChannelUrl,
   docsUrl,
   projectChannelLlmsFullPath,
@@ -38,6 +62,7 @@ import {
   sitemapPagesUrl,
   sitemapProjectsUrl,
 } from './urls';
+import { renderWebBotAuthDirectory } from './web-bot-auth';
 
 /**
  * Emit every discovery artifact from the discovery model. Shared by the Astro
@@ -66,6 +91,20 @@ export interface EmitResult {
 }
 
 const silentLogger: DiscoveryLogger = { info: () => {}, warn: () => {} };
+
+/** Recursively copy a directory into the build output (for this repo's skills). */
+function copyDir(source: string, target: string): void {
+  mkdirSync(target, { recursive: true });
+  for (const entry of readdirSync(source, { withFileTypes: true })) {
+    const from = join(source, entry.name);
+    const to = join(target, entry.name);
+    if (entry.isDirectory()) {
+      copyDir(from, to);
+    } else {
+      copyFileSync(from, to);
+    }
+  }
+}
 
 export function emitDiscoveryArtifacts(options: EmitOptions): EmitResult {
   const logger = options.logger ?? silentLogger;
@@ -104,6 +143,40 @@ export function emitDiscoveryArtifacts(options: EmitOptions): EmitResult {
   // Agent registration (Auth.md): this site has no login, so the document exists
   // to say there is nothing to register — see `lib/discovery/auth-md.ts`.
   write(AUTH_MD_PATH.replace(/^\//, ''), renderAuthMd());
+
+  // Agent-readiness discovery surfaces (ADR 0020). purview.dev is a public site
+  // with no login, so each document states what it is: an A2A Agent Card for the
+  // read-only documentation surface, OAuth metadata declaring that nothing needs
+  // a credential, and an ACP document declaring that there is no commerce. They
+  // are generated from the site identity and version so they cannot drift.
+  const siteVersion = readVersion(findWorkspaceRoot());
+  write(AGENT_CARD_PATH.replace(/^\//, ''), renderAgentCard(siteVersion));
+  write(OAUTH_AUTHORIZATION_SERVER_PATH.replace(/^\//, ''), renderOAuthAuthorizationServer());
+  write(OAUTH_PROTECTED_RESOURCE_PATH.replace(/^\//, ''), renderOAuthProtectedResource());
+  write(ACP_DISCOVERY_PATH.replace(/^\//, ''), renderAcpDiscovery());
+
+  // Agent Skills discovery (ADR 0021): this repository's own skills are copied
+  // under `/.well-known/agent-skills/<name>/` (the RFC's conventional location)
+  // and the index lists them, together with the mirrored project skills, with a
+  // SHA-256 digest per artifact.
+  const root = findWorkspaceRoot();
+  const publishedSkills = collectPublishedSkills(root, ctx.projects);
+  for (const skill of publishedSkills) {
+    if (skill.serveDir) {
+      copyDir(
+        skill.serveDir,
+        join(options.dist, agentSkillServePath(skill.name).replace(/^\//, '')),
+      );
+    }
+  }
+  write(AGENT_SKILLS_INDEX_PATH.replace(/^\//, ''), renderAgentSkillsIndex(publishedSkills));
+
+  // MCP Server Card (`/.well-known/mcp/server-card.json`) and the Web Bot Auth
+  // JWKS directory (`/.well-known/http-message-signatures-directory`) — ADR 0021.
+  // Both describe real surfaces: the read-only MCP server in `worker/` and the
+  // Signatures added to the site's outbound IndexNow request.
+  write(MCP_SERVER_CARD_PATH.replace(/^\//, ''), renderMcpServerCard(siteVersion));
+  write(WEB_BOT_AUTH_DIRECTORY_PATH.replace(/^\//, ''), renderWebBotAuthDirectory());
 
   const manifest = buildDiscoveryManifest({
     resources,

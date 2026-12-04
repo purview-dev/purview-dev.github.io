@@ -1,6 +1,7 @@
 import type { IndexNowPayload } from './types';
 
 import { INDEXNOW_ENDPOINT } from './indexnow';
+import { signBotRequest } from './web-bot-auth';
 
 /**
  * The single network call in the discovery subsystem. Kept apart from the pure
@@ -26,9 +27,16 @@ export async function submitIndexNow(
 ): Promise<IndexNowResponse> {
   const endpoint = options.endpoint ?? INDEXNOW_ENDPOINT;
   const fetchImpl = options.fetchImpl ?? fetch;
+  // Web Bot Auth (ADR 0021): sign this request so the receiving site can verify
+  // it came from purview.dev. With no private key configured the headers are
+  // unchanged and the request is sent unsigned.
+  const headers = await signBotRequest(
+    { 'Content-Type': 'application/json; charset=utf-8' },
+    { method: 'POST', url: endpoint },
+  );
   const response = await fetchImpl(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    headers,
     body: JSON.stringify(payload),
   });
   const body = await response.text().catch(() => '');

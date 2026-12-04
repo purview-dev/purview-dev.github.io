@@ -206,4 +206,6 @@ src/src/data/projects/<id>.yml` against a clone of its repository.
 | API catalog (RFC 9727) | `src/src/lib/discovery/api-catalog.ts` (ADR 0017), `/.well-known/api-catalog` |
 | Discovery `Link` headers (RFC 8288 / RFC 9727 §3) | `worker/src/links.ts`, `worker/src/index.ts` (ADR 0018) |
 | Agent registration (Auth.md) | `src/src/lib/discovery/auth-md.ts`, `/auth.md` (ADR 0019) |
+| A2A / OAuth / ACP discovery | `src/src/lib/discovery/{agent-card,oauth,acp}.ts`, `/.well-known/{agent-card.json,oauth-authorization-server,oauth-protected-resource,acp.json}` (ADR 0020) |
+| Agent Skills, MCP and Web Bot Auth discovery | `src/src/lib/discovery/{agent-skills,mcp-server-card,web-bot-auth}.ts`, `src/src/scripts/webmcp.ts`, `/mcp` (edge Worker `worker/src/mcp.ts`), `/.well-known/{agent-skills/index.json,mcp/server-card.json,http-message-signatures-directory}` (ADR 0021) |
 | Architecture decisions | `docs/decisions/*.md` |
