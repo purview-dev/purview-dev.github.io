@@ -283,6 +283,12 @@ the file is missing or points anywhere off-origin (ADR 0017). The document must 
 served as `application/linkset+json`, which a static host cannot set for an
 extension-less file — the edge Worker sets it.
 
+`.well-known/` is a **dot-directory**, and `actions/upload-pages-artifact` drops
+hidden files and directories by default. The deploy workflow therefore sets
+`include-hidden-files: true` (`.github/workflows/deploy.yml`); without it the
+catalog is built and validated in `dist/` but never reaches GitHub Pages, so the
+Worker faithfully 404s the request.
+
 ### Discovery `Link` headers (RFC 8288 / RFC 9727 §3)
 
 The homepage response advertises the machine-readable surface above in HTTP
