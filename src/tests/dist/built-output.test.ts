@@ -456,6 +456,43 @@ describe('built SEO outputs', () => {
     expect(catalog.linkset[0]?.anchor).toBe('https://purview.dev/');
   });
 
+  test('publishes the inventory the API catalog lists, matching the catalogue and the mirror', () => {
+    const catalog = JSON.parse(requireBuilt('.well-known/api-catalog')) as {
+      linkset: { 'service-desc'?: { href: string; title?: string }[] }[];
+    };
+    const listed = catalog.linkset[0]?.['service-desc']?.map((link) => link.href) ?? [];
+    expect(listed).toContain('https://purview.dev/inventory.json');
+
+    const inventory = JSON.parse(requireBuilt('inventory.json')) as {
+      schema: number;
+      projects: {
+        id: string;
+        packages: { id: string; primary: boolean }[];
+        skills: { name: string; description: string | null }[];
+      }[];
+    };
+    expect(inventory.schema).toBe(1);
+
+    // No more and no less than the catalogue's live projects, every package each
+    // declares, and every skill the mirror holds.
+    const live = loadProjects().filter((project) => project.status !== 'archived');
+    expect(inventory.projects.map((entry) => entry.id).toSorted()).toEqual(
+      live.map((project) => project.id).toSorted(),
+    );
+    for (const project of live) {
+      const entry = inventory.projects.find((candidate) => candidate.id === project.id)!;
+      expect(entry.packages.map((pkg) => pkg.id).toSorted()).toEqual(
+        project.packages.map((pkg) => pkg.id).toSorted(),
+      );
+      expect(entry.skills.map((skill) => skill.name)).toEqual(
+        listMirroredSkills(project.id).map((skill) => skill.name),
+      );
+      for (const skill of entry.skills) {
+        expect(skill.description, `${project.id}/${skill.name} has no description`).toBeTruthy();
+      }
+    }
+  });
+
   test('publishes an A2A Agent Card at the well-known path', () => {
     const card = JSON.parse(requireBuilt('.well-known/agent-card.json')) as {
       name?: string;

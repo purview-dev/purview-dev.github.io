@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import { buildApiCatalog, renderApiCatalog } from '../../../src/lib/discovery/api-catalog';
+import {
+  buildApiCatalog,
+  INVENTORY_TITLE,
+  renderApiCatalog,
+} from '../../../src/lib/discovery/api-catalog';
 
 const PROJECTS = [{ id: 'zodsharp' }, { id: 'unions' }];
 
@@ -12,6 +16,17 @@ describe('API catalog (RFC 9727)', () => {
     expect(site?.['service-doc']?.[0]?.href).toBe('https://purview.dev/docs/');
     expect(site?.describedby?.[0]?.href).toBe('https://purview.dev/llms.txt');
     expect(site?.sitemap?.[0]?.href).toBe('https://purview.dev/sitemap-index.xml');
+  });
+
+  test('lists the inventory beside discover.json, told apart by title', () => {
+    const [site] = buildApiCatalog(PROJECTS).linkset;
+    const inventory = site?.['service-desc']?.find((link) => link.title === INVENTORY_TITLE);
+    expect(inventory?.href).toBe('https://purview.dev/inventory.json');
+    expect(inventory?.type).toBe('application/json');
+    // Every service-desc on the origin carries a title, so a client never has to guess by position.
+    for (const link of site?.['service-desc'] ?? []) {
+      expect(link.title).toBeTruthy();
+    }
   });
 
   test('gives every documented product an anchor, a description and docs', () => {

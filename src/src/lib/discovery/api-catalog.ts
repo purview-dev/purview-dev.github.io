@@ -2,6 +2,7 @@ import {
   canonical,
   discoverJsonUrl,
   docsUrl,
+  inventoryJsonUrl,
   projectLlmsFullUrl,
   projectPageUrl,
   rootLlmsUrl,
@@ -18,7 +19,8 @@ import {
  * genuinely serves and can describe mechanically:
  *
  * - one entry for the origin itself, pointing at the site-wide machine-readable
- *   surface (`/discover.json`, `/llms.txt`, the sitemap index, the docs portal);
+ *   surface (`/discover.json`, `/inventory.json`, `/llms.txt`, the sitemap index,
+ *   the docs portal);
  * - one entry per documented product, whose public interface is described by the
  *   product's `llms-full.txt` (`service-desc`) and documented at `/docs/<id>/`
  *   (`service-doc`).
@@ -33,6 +35,8 @@ import {
 export interface ApiCatalogLink {
   href: string;
   type?: string;
+  /** RFC 8288 target attribute: tells two links of one relation apart. */
+  title?: string;
 }
 
 export interface ApiCatalogEntry {
@@ -49,6 +53,14 @@ export interface ApiCatalog {
   linkset: ApiCatalogEntry[];
 }
 
+/**
+ * The titles that tell the origin's two `service-desc` links apart. A client
+ * looking for the inventory matches the title (then the path), so both are part
+ * of the contract.
+ */
+export const DISCOVER_TITLE = 'Purview discovery manifest';
+export const INVENTORY_TITLE = 'Purview inventory: every package and skill, per project';
+
 const HTML = 'text/html';
 const MARKDOWN = 'text/markdown';
 const JSON_TYPE = 'application/json';
@@ -58,7 +70,10 @@ const XML = 'application/xml';
 function siteEntry(): ApiCatalogEntry {
   return {
     anchor: canonical('/'),
-    'service-desc': [{ href: discoverJsonUrl(), type: JSON_TYPE }],
+    'service-desc': [
+      { href: discoverJsonUrl(), type: JSON_TYPE, title: DISCOVER_TITLE },
+      { href: inventoryJsonUrl(), type: JSON_TYPE, title: INVENTORY_TITLE },
+    ],
     'service-doc': [{ href: canonical('/docs/'), type: HTML }],
     describedby: [{ href: rootLlmsUrl(), type: MARKDOWN }],
     sitemap: [{ href: sitemapIndexUrl(), type: XML }],
