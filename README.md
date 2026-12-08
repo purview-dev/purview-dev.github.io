@@ -389,6 +389,8 @@ context (ADR 0010):
   own `SKILL.md` and a direct link to the file;
 - `/skills.json` is the machine-readable index (install commands per package
   manager, URLs, files);
+- `/inventory.json` lists every package and every skill each project publishes,
+  and is listed in `/.well-known/api-catalog` (ADR 0022);
 - `/skills/` redirects to `/projects/`, because a skill only makes sense next to
   the project that authors it.
 
@@ -608,7 +610,8 @@ content refreshes do not get blocked by an unchanged version or an existing
 The site is discoverable by search engines and AI tooling through a single,
 generated discovery layer: a partitioned sitemap (`/sitemap-index.xml` →
 `/sitemaps/{pages,projects,llms}.xml`), `robots.txt`, root and per-project
-`llms.txt` / `llms-full.txt`, and a Purview-specific `/discover.json`. Everything
+`llms.txt` / `llms-full.txt`, a Purview-specific `/discover.json`, and `/inventory.json` —
+every package and skill per project, listed in the API catalog (ADR 0022). Everything
 is derived from the project catalogue, the docs manifest and the release cache —
 there is no hand-maintained URL list. The homepage response advertises that
 surface through HTTP `Link` headers (RFC 8288 / RFC 9727 §3), added by the edge

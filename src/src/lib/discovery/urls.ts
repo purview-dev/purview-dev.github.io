@@ -35,6 +35,8 @@ export const SITEMAP_PAGES_PATH = '/sitemaps/pages.xml';
 export const SITEMAP_PROJECTS_PATH = '/sitemaps/projects.xml';
 export const SITEMAP_LLMS_PATH = '/sitemaps/llms.xml';
 export const DISCOVER_JSON_PATH = '/discover.json';
+/** Every package and skill the estate publishes, per project; listed in the API catalog. */
+export const INVENTORY_JSON_PATH = '/inventory.json';
 export const ROBOTS_PATH = '/robots.txt';
 /** RFC 9727 API catalog: an index of the origin's machine-readable resources. */
 export const API_CATALOG_PATH = '/.well-known/api-catalog';
@@ -76,6 +78,9 @@ export function discoverJsonUrl(): string {
 }
 export function robotsUrl(): string {
   return canonical(ROBOTS_PATH);
+}
+export function inventoryJsonUrl(): string {
+  return canonical(INVENTORY_JSON_PATH);
 }
 export function apiCatalogUrl(): string {
   return canonical(API_CATALOG_PATH);

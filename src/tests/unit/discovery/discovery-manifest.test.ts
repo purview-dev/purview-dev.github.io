@@ -138,6 +138,22 @@ describe('discovery manifest', () => {
     expect(zodsharp?.docsChannels).toEqual([]);
   });
 
+  test('a primary package links to the registry that publishes it', () => {
+    const projects = loadProjects();
+    const manifest = buildManifestProjects(projects, emptyReleaseData, 'fixture');
+    const npmPrimaries = projects.filter((project) => {
+      const primary = project.packages.find((pkg) => pkg.primary) ?? project.packages[0];
+      return primary?.registry === 'npm';
+    });
+
+    // The catalogue has an npm-primary project (astroc4); without one this test proves nothing.
+    expect(npmPrimaries.length).toBeGreaterThan(0);
+    for (const project of npmPrimaries) {
+      const entry = manifest.find((candidate) => candidate.slug === project.id);
+      expect(entry?.package?.url).toStartWith('https://www.npmjs.com/package/@');
+    }
+  });
+
   test('deployment state hashes resources deterministically', () => {
     const a = resource('https://purview.dev/about/', '2025-01-01');
     expect(hashResource(a)).toBe(hashResource({ ...a }));

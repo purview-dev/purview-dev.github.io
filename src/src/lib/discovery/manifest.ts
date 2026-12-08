@@ -13,7 +13,7 @@ import { createHash } from 'node:crypto';
 
 import { projectReleaseSummary, projectVersionRollup } from '../releases/transform';
 import { SITE } from '../site';
-import { nugetPackageUrl } from '../urls';
+import { packagePageUrl } from '../urls';
 import { DEPLOYMENT_STATE_SCHEMA_VERSION, DISCOVERY_MANIFEST_SCHEMA_VERSION } from './types';
 import {
   canonical,
@@ -79,7 +79,11 @@ export function buildManifestProjects(
         category: project.category,
         status: project.status,
         experimental: project.experimental,
-        package: primary ? { id: primary.id, url: nugetPackageUrl(primary.id) } : null,
+        // The registry decides the page: an npm primary (`@purview-dev/astroc4`) linked to
+        // nuget.org is a 404, which is what the NuGet-only helper used to produce.
+        package: primary
+          ? { id: primary.id, url: packagePageUrl(primary.registry ?? 'nuget', primary.id) }
+          : null,
         latestVersion: rollup.prereleaseVersion ?? rollup.stableVersion,
         llms: hasDocs
           ? { summary: projectLlmsUrl(project.id), full: projectLlmsFullUrl(project.id) }
