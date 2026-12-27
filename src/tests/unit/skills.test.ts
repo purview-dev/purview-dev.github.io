@@ -109,6 +109,51 @@ describe('mirrored skill files', () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  test('an inline description with an unquoted colon is still read as prose', () => {
+    const root = mkdtempSync(join(tmpdir(), 'purview-skills-'));
+    try {
+      const directory = join(root, PROJECT, 'pm-colon');
+      mkdirSync(directory, { recursive: true });
+      const description =
+        'Use when the user asks for a docs site; maintains it in place (maintain: dependency, lockfile, compatibility), or checks it.';
+      writeFileSync(
+        join(directory, 'SKILL.md'),
+        `---\nname: pm-colon\ndescription: ${description}\n---\n\n# Colon\n`,
+        'utf8',
+      );
+      expect(readSkillDescription(PROJECT, 'pm-colon', root)).toBe(description);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('a quoted description survives an unrelated malformed front matter field', () => {
+    const root = mkdtempSync(join(tmpdir(), 'purview-skills-'));
+    try {
+      const directory = join(root, PROJECT, 'pm-quoted');
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(
+        join(directory, 'SKILL.md'),
+        [
+          '---',
+          'name: pm-quoted',
+          'description: "Use when a docs site needs checking."',
+          'metadata: broken: value',
+          '---',
+          '',
+          '# Quoted',
+          '',
+        ].join('\n'),
+        'utf8',
+      );
+      expect(readSkillDescription(PROJECT, 'pm-quoted', root)).toBe(
+        'Use when a docs site needs checking.',
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('skills discovery', () => {
