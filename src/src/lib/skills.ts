@@ -172,8 +172,11 @@ export function declaresSkills(project: {
  *
  * SKILL.md files legitimately write the description either inline or as a YAML
  * block scalar (`description: >-`), and the old line regex only understood the
- * first form — every folded description rendered as the literal `>-`. The front
- * matter is YAML, so it is parsed as YAML.
+ * first form - every folded description rendered as the literal `>-`. The front
+ * matter is parsed as YAML first; when it is not valid YAML (an inline
+ * description with an unquoted `: `, for example), the `description` entry is
+ * read on its own so one authoring slip in an upstream skill does not empty
+ * its description on the site.
  */
 export function readSkillDescription(
   projectId: string,
@@ -184,26 +187,70 @@ export function readSkillDescription(
   if (!existsSync(file)) {
     return null;
   }
-  const value = skillFrontmatter(readFileSync(file, 'utf8'))?.description;
-  if (typeof value !== 'string') {
-    return null;
-  }
-  const description = value.trim();
-  return description.length > 0 ? description : null;
+  return readSkillDescriptionFromMarkdown(readFileSync(file, 'utf8'));
 }
 
-/** The YAML front matter block of a Markdown document, when it has one. */
-function skillFrontmatter(markdown: string): Record<string, unknown> | null {
+/** The `description` front matter of a SKILL.md document, or null when absent. */
+export function readSkillDescriptionFromMarkdown(markdown: string): string | null {
   const match = /^---\s*\r?\n([\s\S]*?)\r?\n---/.exec(markdown);
   if (!match?.[1]) {
     return null;
   }
+  const frontMatter = match[1];
   try {
-    const parsed: unknown = parseYaml(match[1]);
-    return typeof parsed === 'object' && parsed !== null
-      ? (parsed as Record<string, unknown>)
-      : null;
+    const parsed: unknown = parseYaml(frontMatter);
+    const value =
+      typeof parsed === 'object' && parsed !== null
+        ? (parsed as Record<string, unknown>).description
+        : null;
+    if (typeof value === 'string' && value.trim().length > 0) {
+      return value.trim();
+    }
   } catch {
+    // Fall through to the lenient entry reader below.
+  }
+  return lenientSkillDescription(frontMatter);
+}
+
+/**
+ * Read the `description:` entry when the front matter as a whole is not valid
+ * YAML. The entry is first parsed in isolation (which keeps quoted and block
+ * scalars working when an unrelated field is malformed), then as the raw
+ * inline value.
+ */
+function lenientSkillDescription(frontMatter: string): string | null {
+  const lines = frontMatter.replace(/\r\n?/g, '\n').split('\n');
+  const start = lines.findIndex((line) => /^description\s*:/.test(line));
+  if (start === -1) {
     return null;
   }
+  const entry = [lines[start]!];
+  for (let index = start + 1; index < lines.length; index += 1) {
+    const line = lines[index]!;
+    if (line.trim() !== '' && !/^[ \t]/.test(line)) {
+      break;
+    }
+    entry.push(line);
+  }
+  while (entry.length > 1 && entry.at(-1)!.trim() === '') {
+    entry.pop();
+  }
+  try {
+    const parsed: unknown = parseYaml(entry.join('\n'));
+    const value =
+      typeof parsed === 'object' && parsed !== null
+        ? (parsed as Record<string, unknown>).description
+        : null;
+    if (typeof value === 'string' && value.trim().length > 0) {
+      return value.trim();
+    }
+  } catch {
+    // The entry is not valid YAML either; read the inline value as prose.
+  }
+  const initial = lines[start]!.replace(/^description\s*:/, '').trim();
+  if (initial.length === 0 || /^[|>]/.test(initial)) {
+    return null;
+  }
+  const description = initial.replace(/\s+#.*$/, '').trim();
+  return description.length > 0 ? description : null;
 }

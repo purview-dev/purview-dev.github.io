@@ -64,6 +64,20 @@ describe('Repository skills', () => {
     expect(skills[0]?.urlPath).toBe('/.well-known/agent-skills/alpha/SKILL.md');
   });
 
+  test('keeps a description whose YAML has an unquoted colon in it', () => {
+    const root = tempRoot();
+    writeSkill(
+      root,
+      'gamma',
+      '---\nname: gamma\ndescription: Use for docs; maintains the site (maintain: dependency, lockfile), or checks it.\n---\n',
+    );
+    const skill = listRepositorySkills(root)[0]!;
+    expect(skill.description).toBe(
+      'Use for docs; maintains the site (maintain: dependency, lockfile), or checks it.',
+    );
+    expect(validateAgentSkillsIndex(renderAgentSkillsIndex([skill]))).toEqual([]);
+  });
+
   test('returns nothing when the repository has no skills folder', () => {
     expect(listRepositorySkills(tempRoot())).toEqual([]);
   });
