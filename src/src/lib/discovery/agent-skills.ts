@@ -3,9 +3,13 @@ import type { ResolvedProject } from '../manifest/load';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { parse as parseYaml } from 'yaml';
 
-import { SKILLS_PUBLIC_DIR, listMirroredSkills, skillEntryPath } from '../skills';
+import {
+  SKILLS_PUBLIC_DIR,
+  listMirroredSkills,
+  readSkillDescriptionFromMarkdown,
+  skillEntryPath,
+} from '../skills';
 import { AGENT_SKILLS_PUBLIC_PATH, agentSkillUrlPath } from './urls';
 
 /**
@@ -88,20 +92,10 @@ function readDescription(skillFile: string): string {
   if (!existsSync(skillFile)) {
     return '';
   }
-  const match = /^---\s*\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync(skillFile, 'utf8'));
-  if (!match?.[1]) {
-    return '';
-  }
-  // The front matter is YAML, so it is parsed as YAML: a folded description
-  // (`description: >-` followed by an indented paragraph) must reach the index
-  // as its prose, never as the literal marker.
-  try {
-    const parsed: unknown = parseYaml(match[1]);
-    const value = (parsed as { description?: unknown } | null)?.description;
-    return typeof value === 'string' ? value.trim() : '';
-  } catch {
-    return '';
-  }
+  // The shared reader parses the front matter as YAML (so a folded description
+  // reaches the index as prose, never as the literal `>-` marker) and falls
+  // back leniently when an upstream file's front matter is not valid YAML.
+  return readSkillDescriptionFromMarkdown(readFileSync(skillFile, 'utf8')) ?? '';
 }
 
 /**
